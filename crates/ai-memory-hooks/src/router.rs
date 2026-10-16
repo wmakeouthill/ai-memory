@@ -33250,12 +33250,9 @@ pub(crate) mod tests {
         )
         .await;
         let titles: Vec<&str> = stored.iter().map(|(title, _)| title.as_str()).collect();
-        assert_eq!(titles, ["tool non-file: Bash", "file", "non-file"]);
-        assert!(
-            stored[0].1.contains("\ntool_name: Bash\n"),
-            "{}",
-            stored[0].1
-        );
+        // Patch local: PostToolUse fechado tem título = 1a linha do resultado,
+        // e `record_tool_name` só renomeia um título `tool <family>` puro.
+        assert_eq!(titles, ["done", "file", "non-file"]);
         for (title, body) in &stored[1..] {
             assert!(
                 !body.contains("tool_name") && !body.contains("Bash"),
@@ -33286,7 +33283,8 @@ pub(crate) mod tests {
         )
         .await;
         assert_eq!(stored.len(), 1);
-        assert_eq!(stored[0].0, "tool non-file");
+        // Patch local: titulo = 1a linha do resultado (`tool_result_title`).
+        assert_eq!(stored[0].0, "done");
         assert!(!stored[0].1.contains("tool_name"), "{}", stored[0].1);
     }
 

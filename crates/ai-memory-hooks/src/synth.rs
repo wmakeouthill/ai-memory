@@ -186,8 +186,10 @@ impl FailedToolFact {
             self.error.as_str()
         };
         match listable_tool_name(&self.title) {
-            Some(name) => format!("{name}: {error}"),
-            None => error.to_string(),
+            // Patch local: o título do PostToolUse é a 1a linha do resultado,
+            // que já abre o erro; prefixá-lo duplicaria o texto.
+            Some(name) if !error.starts_with(name) => format!("{name}: {error}"),
+            _ => error.to_string(),
         }
     }
 }
@@ -516,11 +518,14 @@ fn build_digest(
     };
 
     let tools = snapshot.tool_titles()?;
+    // Patch local: o titulo carrega o comando ("Bash: git status"); agrupa
+    // pelo nome da ferramenta, antes do primeiro ": ", senao o histograma
+    // repete o log cru. `tool_title_display` ja tira o rotulo "tool <familia>".
     let mut tool_counts: BTreeMap<String, usize> = BTreeMap::new();
     for (title, count) in tools.completed {
-        *tool_counts
-            .entry(tool_title_display(&title).to_owned())
-            .or_insert(0) += count;
+        let display = tool_title_display(&title);
+        let name = display.split_once(": ").map_or(display, |(name, _)| name);
+        *tool_counts.entry(name.to_owned()).or_insert(0) += count;
     }
 
     let handoff = HandoffFacts {
@@ -1087,9 +1092,9 @@ impl SessionDigest {
         let mut tool_counts = BTreeMap::new();
         for obs in observations {
             if obs.kind == ObservationKind::PostToolUse && !obs.title.is_empty() {
-                *tool_counts
-                    .entry(tool_title_display(&obs.title).to_owned())
-                    .or_insert(0) += 1;
+                let display = tool_title_display(&obs.title);
+                let name = display.split_once(": ").map_or(display, |(name, _)| name);
+                *tool_counts.entry(name.to_owned()).or_insert(0) += 1;
             }
         }
         let prompt_titles_all: Vec<String> = observations
@@ -1815,6 +1820,37 @@ mod tests {
         assert_eq!(
             derive_title(&with_prompt, test_session_id()),
             "fix the auth bug"
+        );
+    }
+
+    /// Depois que o titulo passou a carregar o comando, contar o titulo inteiro
+    /// daria uma linha por chamada -- o mesmo que "Raw observations" ja mostra.
+    /// O histograma agrupa pelo nome da ferramenta.
+    #[test]
+    fn tool_counts_group_by_tool_name_not_by_full_title() {
+        let observations = vec![
+            obs(ObservationKind::PostToolUse, "Bash: git status"),
+            obs(ObservationKind::PostToolUse, "Bash: cargo test -q"),
+            obs(
+                ObservationKind::PostToolUse,
+                "Read: D:/w/x.rs  ->  412 linhas",
+            ),
+            obs(ObservationKind::PostToolUse, "######## codex ########"),
+        ];
+        let page = synthesize_session_page(
+            WorkspaceId::new(),
+            ProjectId::new(),
+            SessionId::new(),
+            AgentKind::AntigravityCli,
+            &observations,
+        );
+        assert!(page.body.contains("`Bash`: 2"), "{}", page.body);
+        assert!(page.body.contains("`Read`: 1"), "{}", page.body);
+        // Sem ":" o titulo inteiro vira o balde, em vez de sumir da contagem.
+        assert!(
+            page.body.contains("`######## codex ########`: 1"),
+            "{}",
+            page.body
         );
     }
 
